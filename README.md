@@ -5,6 +5,27 @@ Built for desktop and phone, WCAG 2.1 AA / Israeli accessibility regulations, an
 
 The approved plan and its deck are in [`docs/plan/`](docs/plan/) (`shani-shop-plan.pptx`, `PLAN.md`, mockups).
 
+## Infrastructure & delivery
+
+The shop runs in production on **Kubernetes**, provisioned with **Terraform** and deployed with **GitOps**:
+
+- **Infrastructure as Code (Terraform)**: Oracle Cloud network, an **OKE** Kubernetes cluster with an Ampere A1 (arm64) node pool, a reserved IP and a $1 budget alert; Cloudflare DNS, TLS settings and R2 buckets. Remote state in OCI Object Storage. ([`infra/terraform/`](infra/terraform/))
+- **GitOps (Argo CD)**: app-of-apps with ordered sync waves; Kustomize base + prod overlay; secrets stored encrypted with **Sealed Secrets**. ([`deploy/k8s/`](deploy/k8s/))
+- **Platform**: Traefik (Gateway API), cert-manager with Let's Encrypt (DNS-01 via Cloudflare), **CloudNativePG** PostgreSQL with WAL and nightly backups to R2.
+- **CI (GitHub Actions)**: typecheck, lint, unit and API integration tests against a PostgreSQL service, **Playwright** end-to-end tests (desktop, Android, iPhone), and Docker image builds with a smoke test. ([`ci.yml`](.github/workflows/ci.yml))
+- **CD**: after CI passes on `main`, [`release.yml`](.github/workflows/release.yml) builds arm64 images, pushes them to GHCR and commits the new tags to the prod overlay; Argo CD rolls them out (migrate Job, then new pods).
+- **Maintenance automation**: Renovate for dependency updates, and a weekly workflow that opens a PR when OKE offers a newer Kubernetes version ([`k8s-version.yml`](.github/workflows/k8s-version.yml)).
+
+```
+Browser ─► Cloudflare (proxy, TLS, cache) ─► OCI Network Load Balancer ─► Traefik (Gateway API)
+                                                              ├─ /api/*, /media/* ─► api  (2 pods, Fastify)
+                                                              └─ /*               ─► web  (2 pods, nginx + React build)
+api ─► CloudNativePG "shani-db" ──WAL + nightly base backups──► R2 bucket shani-db-backups
+api ─► R2 bucket shani-media (product pictures + private customer photos)
+```
+
+Full hosting runbook: [`deploy/README.md`](deploy/README.md).
+
 ---
 
 ## What's inside
